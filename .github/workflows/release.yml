@@ -1,0 +1,46 @@
+name: Release
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+concurrency: release
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Create state bucket if missing
+        run: |
+          BUCKET=tfstate-notice-board-$(aws sts get-caller-identity --query Account --output text)
+          aws s3api head-bucket --bucket $BUCKET 2>/dev/null || aws s3api create-bucket --bucket $BUCKET
+          echo "BUCKET=$BUCKET" >> $GITHUB_ENV
+      - name: Deploy
+        working-directory: terraform
+        run: |
+          terraform init -backend-config="bucket=$BUCKET"
+          terraform apply -auto-approve -var="image=${{ secrets.DOCKERHUB_USERNAME }}/campus-notice-board:$SHA" -var="app_version=$SHA"
+          echo "URL=$(terraform output -raw url)" >> $GITHUB_ENV
+      - name: Check the new version is live
+        run: |
+          for i in $(seq 1 40); do
+            curl -fs $URL/health | grep -q $SHA && echo "Live at $URL" >> $GITHUB_STEP_SUMMARY && exit 0
+            sleep 10
+          done
+          exit 1

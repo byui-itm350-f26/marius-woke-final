@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Notice Board</title>
+<style>
+body{margin:0 auto;max-width:42rem;padding:1.5rem;font:16px/1.5 Verdana,sans-serif;background:#1f4d3a;color:#fff}
+form,li{background:#fff8c9;color:#222;padding:1rem;margin:0 0 1rem;list-style:none;box-shadow:4px 4px 0 #0005}
+input,textarea{display:block;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem;padding:.5rem;font:inherit}
+button{font:inherit;padding:.4rem 1rem;cursor:pointer}ul{padding:0}
+</style></head><body>
+<h1>Campus Notice Board</h1>
+<form id="f"><label>Title<input id="title" maxlength="80" required></label>
+<label>Details<textarea id="body" maxlength="500" required></textarea></label>
+<button>Post notice</button> <span id="msg" role="status"></span></form>
+<ul id="list"></ul>
+<script>
+const $ = id => document.getElementById(id);
+async function load() {
+  const notices = await (await fetch('/api/notices')).json();
+  $('list').replaceChildren(...notices.map(n => {
+    const li = document.createElement('li'), h = document.createElement('h2'),
+      p = document.createElement('p'), b = document.createElement('button');
+    h.textContent = n.title; p.textContent = n.body; b.textContent = 'Remove';
+    b.onclick = async () => { await fetch('/api/notices/' + n.id, { method: 'DELETE' }); load(); };
+    li.append(h, p, b); return li;
+  }));
+}
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/notices', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: $('title').value, body: $('body').value }) });
+  $('msg').textContent = r.ok ? 'Posted' : (await r.json()).error;
+  if (r.ok) $('f').reset();
+  load();
+};
+load();
+</script></body></html>
