@@ -1,36 +1,80 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Campus Notice Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@700&family=Source+Sans+3:wght@400;600;700&display=swap">
 <style>
-body{margin:0 auto;max-width:42rem;padding:1.5rem;font:16px/1.5 Verdana,sans-serif;background:#1f4d3a;color:#fff}
-form,li{background:#fff8c9;color:#222;padding:1rem;margin:0 0 1rem;list-style:none;box-shadow:4px 4px 0 #0005}
-input,textarea{display:block;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem;padding:.5rem;font:inherit}
-button{font:inherit;padding:.4rem 1rem;cursor:pointer}ul{padding:0}
+:root{--navy:#0d2a4a;--gold:#e3a92b;--ink:#17212e;--soft:#536273;--line:#d9e0e8}
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:var(--ink);font:17px/1.55 'Source Sans 3',sans-serif}
+header{background:var(--navy);color:#fff;border-bottom:6px solid var(--gold);padding:2.5rem max(1.25rem,calc(50% - 34rem))}
+h1,h2{font-family:'Libre Caslon Text',Georgia,serif;line-height:1.25;margin:0}h1{font-size:clamp(2rem,5vw,3rem)}header p{margin:.5rem 0 1.25rem;color:#c8d6e6}
+button,input,textarea,select{font:inherit;border-radius:4px;padding:.55rem .8rem;border:1px solid var(--line)}
+button{cursor:pointer;background:#fff;color:var(--ink)}.primary{background:var(--gold);border-color:var(--gold);font-weight:700}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+main{max-width:70rem;margin:2rem auto;padding:0 1.25rem;display:grid;grid-template-columns:13rem 1fr;gap:2rem}
+nav{display:flex;flex-direction:column;gap:.25rem;align-self:start}nav button{display:flex;justify-content:space-between;border:0;background:none;text-align:left}
+nav button[aria-pressed=true]{background:var(--navy);color:#fff}
+#search{width:100%;background:#fff}ul{list-style:none;padding:0}
+li{background:#fff;border:1px solid var(--line);border-left:5px solid var(--c,var(--navy));border-radius:6px;padding:1.25rem 1.5rem;margin-bottom:1rem;overflow-wrap:anywhere}
+li h2{font-size:1.3rem}li p{margin:.5rem 0}.meta{display:flex;justify-content:space-between;align-items:center;gap:1rem;color:var(--soft);font-size:.9rem}
+.meta b{color:var(--c)}.meta button{padding:.15rem .6rem}.empty{color:var(--soft)}
+dialog{width:min(32rem,calc(100% - 2rem));border:0;border-top:6px solid var(--gold);border-radius:8px;padding:1.5rem}dialog::backdrop{background:#06162acc}
+label{display:block;font-weight:600;margin-top:1rem}label>*{display:block;width:100%;font-weight:400}.actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem}
+#msg{color:#a3231f}footer{text-align:center;color:var(--soft);padding:2rem;font-size:.9rem}
+@media(max-width:44rem){main{grid-template-columns:1fr}nav{flex-direction:row;flex-wrap:wrap}nav button{gap:.5rem}}
 </style></head><body>
-<h1>Campus Notice Board</h1>
-<form id="f"><label>Title<input id="title" maxlength="80" required></label>
-<label>Details<textarea id="body" maxlength="500" required></textarea></label>
-<button>Post notice</button> <span id="msg" role="status"></span></form>
-<ul id="list"></ul>
+<header><h1>Campus Notice Board</h1><p>Announcements, events and safety updates for students and staff.</p><button class="primary" id="open">Post a notice</button></header>
+<main><nav id="cats" aria-label="Categories"></nav>
+<section><input id="search" type="search" placeholder="Search notices" aria-label="Search notices"><ul id="list"></ul></section></main>
+<footer>Campus Notice Board</footer>
+<dialog id="dlg"><form id="f"><h2>Post a notice</h2>
+<label>Title<input id="title" maxlength="80" required></label>
+<label>Category<select id="category"><option>General</option><option>Academics</option><option>Events</option><option>Campus life</option><option>Safety</option></select></label>
+<label>Details<textarea id="body" rows="4" maxlength="500" required></textarea></label>
+<p id="msg" role="alert"></p>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Post notice</button></div></form></dialog>
 <script>
 const $ = id => document.getElementById(id);
-async function load() {
-  const notices = await (await fetch('/api/notices')).json();
-  $('list').replaceChildren(...notices.map(n => {
-    const li = document.createElement('li'), h = document.createElement('h2'),
-      p = document.createElement('p'), b = document.createElement('button');
-    h.textContent = n.title; p.textContent = n.body; b.textContent = 'Remove';
-    b.onclick = async () => { await fetch('/api/notices/' + n.id, { method: 'DELETE' }); load(); };
-    li.append(h, p, b); return li;
+const COLORS = { Academics: '#2457a6', Events: '#7a3e9d', 'Campus life': '#1d7a55', Safety: '#b42d28', General: '#0d2a4a' };
+let notices = [], current = 'All';
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text || '', className: cls || '' });
+
+function render() {
+  $('cats').replaceChildren(...['All', ...Object.keys(COLORS)].map(c => {
+    const b = el('button');
+    b.append(el('span', c), el('span', String(notices.filter(n => c === 'All' || n.category === c).length)));
+    b.setAttribute('aria-pressed', c === current);
+    b.onclick = () => { current = c; render(); };
+    return b;
   }));
+  const q = $('search').value.toLowerCase();
+  const shown = notices.filter(n => (current === 'All' || n.category === current) && (n.title + ' ' + n.body).toLowerCase().includes(q));
+  $('list').replaceChildren(...shown.map(n => {
+    const li = el('li'), meta = el('div', '', 'meta'), remove = el('button', 'Remove');
+    li.style.setProperty('--c', COLORS[n.category]);
+    const when = new Date(n.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const info = el('span');
+    info.append(el('b', n.category), ', posted ' + when);
+    remove.onclick = async () => {
+      if (remove.textContent === 'Remove') { remove.textContent = 'Confirm removal'; return; }
+      await fetch('/api/notices/' + n.id, { method: 'DELETE' }); load();
+    };
+    meta.append(info, remove);
+    li.append(el('h2', n.title), el('p', n.body), meta);
+    return li;
+  }));
+  if (!shown.length) $('list').append(el('p', 'No notices here yet. Post the first one.', 'empty'));
 }
+async function load() { notices = await (await fetch('/api/notices')).json(); render(); }
+$('open').onclick = () => $('dlg').showModal();
+$('cancel').onclick = () => $('dlg').close();
+$('search').oninput = render;
 $('f').onsubmit = async e => {
   e.preventDefault();
+  const form = e.currentTarget;
   const r = await fetch('/api/notices', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: $('title').value, body: $('body').value }) });
-  $('msg').textContent = r.ok ? 'Posted' : (await r.json()).error;
-  if (r.ok) $('f').reset();
-  load();
+    body: JSON.stringify({ title: $('title').value, body: $('body').value, category: $('category').value }) });
+  if (!r.ok) { $('msg').textContent = (await r.json()).error; return; }
+  form.reset(); $('msg').textContent = ''; $('dlg').close(); load();
 };
 load();
 </script></body></html>
